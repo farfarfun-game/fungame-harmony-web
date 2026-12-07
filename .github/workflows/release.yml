@@ -18,6 +18,18 @@ jobs:
           node-version: "22"
       - name: Verify HarmonyOS ArkWeb project structure
         run: node scripts/verify-shell.mjs
+      - name: Verify fixed HarmonyOS signing keystore secret presence
+        env:
+          HARMONY_KEYSTORE_BASE64: ${{ secrets.HARMONY_KEYSTORE_BASE64 }}
+          HARMONY_CERT_CER_BASE64: ${{ secrets.HARMONY_CERT_CER_BASE64 }}
+          HARMONY_PROFILE_P7B_BASE64: ${{ secrets.HARMONY_PROFILE_P7B_BASE64 }}
+        run: |
+          if [ -n "$HARMONY_KEYSTORE_BASE64" ]; then
+            echo "Fixed HarmonyOS .p12 keystore configured (alias: fungame-harmony)."
+          fi
+          if [ -z "$HARMONY_CERT_CER_BASE64" ] || [ -z "$HARMONY_PROFILE_P7B_BASE64" ]; then
+            echo "::notice::Upload ~/.farfarfun/fungame/signing/harmony/fungame-harmony.csr to Huawei AppGallery Connect and set HARMONY_CERT_CER_BASE64 & HARMONY_PROFILE_P7B_BASE64 to enable signed .hap builds."
+          fi
       - name: Package HarmonyOS ArkWeb Stage bundle
         env:
           FUNNPM_TOKEN: ${{ secrets.FUNNPM_TOKEN }}
