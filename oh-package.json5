@@ -1,0 +1,7 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "fungame-harmony-web",
+  "version": "0.1.78",
+  "description": "FunGame HarmonyOS NEXT ArkWeb thin shell",
+  "dependencies": {}
+}

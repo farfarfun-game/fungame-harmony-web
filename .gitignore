@@ -1,0 +1,9 @@
+node_modules/
+oh_modules/
+.hvigor/
+build/
+entry/build/
+entry/src/main/resources/rawfile/web/
+*.hap
+*.app
+.DS_Store
