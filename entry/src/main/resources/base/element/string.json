@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "FunGame ArkWeb Shell"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "FunGame ArkWeb Entry"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "趣玩游戏"
+    }
+  ]
+}

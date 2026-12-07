@@ -30,19 +30,19 @@ jobs:
           if [ -z "$HARMONY_CERT_CER_BASE64" ] || [ -z "$HARMONY_PROFILE_P7B_BASE64" ]; then
             echo "::notice::Upload ~/.farfarfun/fungame/signing/harmony/fungame-harmony.csr to Huawei AppGallery Connect and set HARMONY_CERT_CER_BASE64 & HARMONY_PROFILE_P7B_BASE64 to enable signed .hap builds."
           fi
-      - name: Package HarmonyOS ArkWeb Stage bundle
-        env:
-          FUNNPM_TOKEN: ${{ secrets.FUNNPM_TOKEN }}
+      - name: Bundle offline web-dist + Rust/Wasm core into rawfile/web
         run: |
-          if [ -n "$FUNNPM_TOKEN" ]; then
-            echo "//farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/:_authToken=${FUNNPM_TOKEN}" > .npmrc
-            echo "@farfarfun:registry=https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/" >> .npmrc
-            npm pack @farfarfun/fungame-web@latest
-            mkdir -p entry/src/main/resources/rawfile/web
-            tar -xzf farfarfun-fungame-web-*.tgz --strip-components=2 -C entry/src/main/resources/rawfile/web package/dist
+          mkdir -p entry/src/main/resources/rawfile/web
+          if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
+            -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"; then
+            tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C entry/src/main/resources/rawfile/web
+            ls -lh entry/src/main/resources/rawfile/web/ entry/src/main/resources/rawfile/web/wasm/ entry/src/main/resources/rawfile/web/offline/
+          else
+            echo "::warning::fungame-web-dist.tar.gz not yet published in fungame-core-releases"
           fi
           mkdir -p release-assets
-          tar -czf "release-assets/fungame-harmony-web-stage-${GITHUB_REF_NAME}.tar.gz" \
+          TAG="${GITHUB_REF_NAME}"
+          tar -czf "release-assets/fungame-harmony-web-stage-${TAG}.tar.gz" \
             AppScope entry build-profile.json5 oh-package.json5 hvigorfile.ts VERSION
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
       - name: Publish GitHub Release
@@ -50,6 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --title "${GITHUB_REF_NAME}" \
-            --notes "FunGame HarmonyOS NEXT ArkWeb Stage bundle (${GITHUB_REF_NAME}). Open in DevEco Studio to sign & build .hap."
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "$TAG" \
+              --notes "FunGame HarmonyOS NEXT ArkWeb Stage bundle (${TAG}, includes full offline web-dist + Rust/Wasm core + 20 levels). Open in DevEco Studio to sign & build .hap."
+          fi
