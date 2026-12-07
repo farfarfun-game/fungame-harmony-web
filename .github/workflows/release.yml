@@ -1,0 +1,39 @@
+name: Release HarmonyOS ArkWeb Shell
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify HarmonyOS ArkWeb project structure
+        run: node scripts/verify-shell.mjs
+      - name: Download @farfarfun/fungame-web offline web bundle (when secret configured)
+        env:
+          FUNNPM_TOKEN: ${{ secrets.FUNNPM_TOKEN }}
+        run: |
+          if [ -n "$FUNNPM_TOKEN" ]; then
+            echo "//farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/:_authToken=${FUNNPM_TOKEN}" > .npmrc
+            echo "@farfarfun:registry=https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/" >> .npmrc
+            npm pack @farfarfun/fungame-web@latest
+            mkdir -p entry/src/main/resources/rawfile/web
+            tar -xzf farfarfun-fungame-web-*.tgz --strip-components=2 -C entry/src/main/resources/rawfile/web package/dist
+          fi
+      - name: Upload HarmonyOS ArkWeb stage bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: fungame-harmony-web-${{ github.ref_name }}
+          path: |
+            AppScope/
+            entry/
+            build-profile.json5
+            oh-package.json5
+            hvigorfile.ts
+            VERSION
