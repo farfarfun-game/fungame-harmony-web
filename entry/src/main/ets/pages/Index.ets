@@ -1,6 +1,7 @@
 import { webview } from '@kit.ArkWeb';
-import { common } from '@kit.AbilityKit';
-import { DEFAULT_CONFIG } from '../core/Config';
+import { common, Want } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
+import { DEFAULT_CONFIG, extractNormalizedOrigin, isAllowedNavigationUrl } from '../core/Config';
 import { WebBridge } from '../bridge/WebBridge';
 
 function guessMimeType(path: string): string {
@@ -35,6 +36,42 @@ struct Index {
   @State private offlineMode: boolean = true;
   @State private loadProgress: number = 0;
   @State private showModeBanner: boolean = true;
+  @State private statusBarTopVp: number = 44;
+
+  aboutToAppear(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      window.getLastWindow(context).then((win) => {
+        const avoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+        if (avoidArea && avoidArea.topRect && avoidArea.topRect.height > 0) {
+          this.statusBarTopVp = Math.ceil(px2vp(avoidArea.topRect.height));
+        }
+      }).catch(() => {
+        // Keep safe fallback status bar offset.
+      });
+    } catch {
+      // Keep safe fallback status bar offset.
+    }
+  }
+
+  private openExternalUrl(requestUrl: string): void {
+    if (!extractNormalizedOrigin(requestUrl)) {
+      return;
+    }
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: requestUrl,
+      };
+      context.startAbility(want).catch(() => {
+        // Ignore if no external browser handler is available.
+      });
+    } catch {
+      // Ignore external launch errors.
+    }
+  }
 
   private currentStartUrl(): string {
     return this.offlineMode ? DEFAULT_CONFIG.offlineStartUrl : DEFAULT_CONFIG.webUrl;
@@ -127,6 +164,22 @@ struct Index {
             methodList: ['getPlatformInfo', 'vibrate'],
             controller: this.controller,
           })
+          .onLoadIntercept((event): boolean => {
+            if (!event || !event.data) {
+              return false;
+            }
+            const requestUrl = event.data.getRequestUrl();
+            if (!requestUrl) {
+              return false;
+            }
+            if (isAllowedNavigationUrl(requestUrl, DEFAULT_CONFIG.allowedOrigins)) {
+              return false;
+            }
+            if (event.data.isMainFrame()) {
+              this.openExternalUrl(requestUrl);
+            }
+            return true;
+          })
           .onInterceptRequest((event) => {
             if (!event || !event.request) {
               return null;
@@ -138,7 +191,10 @@ struct Index {
               this.loadProgress = event.newProgress;
             }
           })
-          .onErrorReceive(() => {
+          .onErrorReceive((event) => {
+            if (!event || !event.request || !event.request.isMainFrame()) {
+              return;
+            }
             if (!this.offlineMode) {
               this.switchMode(true);
             }
@@ -154,18 +210,18 @@ struct Index {
       if (this.showModeBanner) {
         Row({ space: 6 }) {
           Button(this.offlineMode ? '离线模式 · 切在线' : '在线模式 · 切离线')
-            .fontSize(12)
+            .fontSize(13)
             .fontColor('#ffffff')
             .backgroundColor(this.offlineMode ? '#c91d55' : '#220736')
-            .borderRadius(16)
-            .height(28)
-            .padding({ left: 10, right: 10 })
-            .opacity(0.88)
+            .borderRadius(22)
+            .height(44)
+            .padding({ left: 14, right: 14 })
+            .opacity(0.92)
             .onClick(() => {
               this.switchMode(!this.offlineMode);
             })
         }
-        .margin({ top: 10, right: 12 })
+        .margin({ top: this.statusBarTopVp + 56, right: 12 })
       }
     }
     .width('100%')

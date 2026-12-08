@@ -35,5 +35,11 @@ const indexSrc = fs.readFileSync(path.join(root, 'entry/src/main/ets/pages/Index
 if (!indexSrc.includes('onInterceptRequest') || !indexSrc.includes('application/wasm') || !indexSrc.includes('onBackPress')) {
   throw new Error('Index.ets must implement onInterceptRequest (with application/wasm) and onBackPress')
 }
+if (!indexSrc.includes('onLoadIntercept') || !indexSrc.includes('allowedOrigins')) {
+  throw new Error('Index.ets must enforce DEFAULT_CONFIG.allowedOrigins via onLoadIntercept')
+}
+if (!indexSrc.includes('isMainFrame')) {
+  throw new Error('Index.ets must guard onErrorReceive / onLoadIntercept with isMainFrame()')
+}
 
-console.log(`HarmonyOS ArkWeb shell structure verified (${required.length} required files + offline interceptor OK).`)
+console.log(`HarmonyOS ArkWeb shell structure verified (${required.length} required files + offline interceptor + origin guard OK).`)
