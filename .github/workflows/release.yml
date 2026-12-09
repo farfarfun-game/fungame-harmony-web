@@ -16,8 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Verify HarmonyOS ArkWeb project structure
-        run: node scripts/verify-shell.mjs
       - name: Verify fixed HarmonyOS signing keystore secret presence
         env:
           HARMONY_KEYSTORE_BASE64: ${{ secrets.HARMONY_KEYSTORE_BASE64 }}
@@ -30,31 +28,71 @@ jobs:
           if [ -z "$HARMONY_CERT_CER_BASE64" ] || [ -z "$HARMONY_PROFILE_P7B_BASE64" ]; then
             echo "::notice::Upload ~/.farfarfun/fungame/signing/harmony/fungame-harmony.csr to Huawei AppGallery Connect and set HARMONY_CERT_CER_BASE64 & HARMONY_PROFILE_P7B_BASE64 to enable signed .hap builds."
           fi
-      - name: Bundle offline web-dist + Rust/Wasm core into rawfile/web
+      - name: Build cloud Stage package (UI cloud + API cloud)
         run: |
-          mkdir -p entry/src/main/resources/rawfile/web
-          if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
-            -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"; then
-            tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C entry/src/main/resources/rawfile/web
-            ls -lh entry/src/main/resources/rawfile/web/ entry/src/main/resources/rawfile/web/wasm/ entry/src/main/resources/rawfile/web/offline/
-          else
-            echo "::warning::fungame-web-dist.tar.gz not yet published in fungame-core-releases"
-          fi
           mkdir -p release-assets
           TAG="${GITHUB_REF_NAME}"
-          tar -czf "release-assets/fungame-harmony-web-stage-${TAG}.tar.gz" \
+          node scripts/sync-web-assets.mjs --variant=cloud
+          if [ -e entry/src/main/resources/rawfile/web ]; then
+            echo "ERROR: cloud variant must not include rawfile/web" >&2
+            exit 1
+          fi
+          node scripts/verify-shell.mjs
+          tar -czf "release-assets/fungame-harmony-web-cloud-stage-${TAG}.tar.gz" \
             AppScope entry build-profile.json5 oh-package.json5 hvigorfile.ts VERSION
-          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          ls -lh "release-assets/fungame-harmony-web-cloud-stage-${TAG}.tar.gz"
+      - name: Download compiled fungame-web-dist bundle
+        run: |
+          rm -rf "$RUNNER_TEMP/fungame-web-dist"
+          mkdir -p "$RUNNER_TEMP/fungame-web-dist"
+          curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
+            -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"
+          tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C "$RUNNER_TEMP/fungame-web-dist"
+      - name: Build bundled Stage package (UI bundled + API cloud)
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          node scripts/sync-web-assets.mjs --variant=bundled --web-dist="$RUNNER_TEMP/fungame-web-dist"
+          ls -lh entry/src/main/resources/rawfile/web/ entry/src/main/resources/rawfile/web/wasm/ entry/src/main/resources/rawfile/web/offline/
+          node scripts/verify-shell.mjs
+          tar -czf "release-assets/fungame-harmony-web-bundled-stage-${TAG}.tar.gz" \
+            AppScope entry build-profile.json5 oh-package.json5 hvigorfile.ts VERSION
+          ls -lh "release-assets/fungame-harmony-web-bundled-stage-${TAG}.tar.gz"
+      - name: Build offline Stage package (UI bundled + full offline pack, zero cloud API)
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          node scripts/sync-web-assets.mjs --variant=offline --web-dist="$RUNNER_TEMP/fungame-web-dist"
+          ls -lh entry/src/main/resources/rawfile/web/ entry/src/main/resources/rawfile/web/wasm/ entry/src/main/resources/rawfile/web/offline/
+          node scripts/verify-shell.mjs
+          tar -czf "release-assets/fungame-harmony-web-offline-stage-${TAG}.tar.gz" \
+            AppScope entry build-profile.json5 oh-package.json5 hvigorfile.ts VERSION
+          ls -lh "release-assets/fungame-harmony-web-offline-stage-${TAG}.tar.gz"
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd release-assets && sha256sum fungame-harmony-web-*.tar.gz > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          {
+            printf 'FunGame HarmonyOS NEXT ArkWeb Stage packages (%s):\n\n' "$TAG"
+            printf '1. `fungame-harmony-web-cloud-stage-%s.tar.gz` (`cloud` · UI 云端 + API 云端)\n' "$TAG"
+            printf '   - `bundleName`: `com.farfarfun.fungame.web`\n'
+            printf '   - `SHELL_VARIANT = '\''cloud'\''`, zero bundled `rawfile/web` assets, loads `https://fungame.farfarfun.com` directly.\n'
+            printf '2. `fungame-harmony-web-bundled-stage-%s.tar.gz` (`bundled` · UI 打包 + API 云端)\n' "$TAG"
+            printf '   - `bundleName`: `com.farfarfun.fungame.web.bundled`\n'
+            printf '   - `SHELL_VARIANT = '\''bundled'\''`, embeds compiled `fungame-web/dist` + `fungame_core.wasm` + offline levels into `rawfile/web/`, loads `https://fungame.farfarfun.com` on the real origin, serves same-origin UI/Wasm instantaneously via `onInterceptRequest`, and passes `/api/*` & Casdoor OIDC natively over HTTPS.\n'
+            printf '3. `fungame-harmony-web-offline-stage-%s.tar.gz` (`offline` · 完全离线版，UI 打包 + 完整活动包，零云端 API 依赖)\n' "$TAG"
+            printf '   - `bundleName`: `com.farfarfun.fungame.web.offline`\n'
+            printf '   - `SHELL_VARIANT = '\''offline'\''`, embeds compiled `fungame-web/dist` + `fungame_core.wasm` + offline levels, boots directly into `/offline` with `window.__FUNGAME_OFFLINE__ = true` injected before app scripts, blocks `/api/*`, non-`GET`/`HEAD`, and cross-origin/Casdoor requests (`503` JSON).\n\n'
+            printf 'Open any Stage archive in DevEco Studio to sign and build `.hap`.\n'
+          } > "$RUNNER_TEMP/release-notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
           else
             gh release create "$TAG" release-assets/* \
               --title "$TAG" \
-              --notes "FunGame HarmonyOS NEXT ArkWeb Stage bundle (${TAG}, includes full offline web-dist + Rust/Wasm core + 20 levels). Open in DevEco Studio to sign & build .hap."
+              --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
