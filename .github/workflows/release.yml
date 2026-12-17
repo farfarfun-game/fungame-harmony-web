@@ -45,9 +45,14 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/fungame-web-dist"
           mkdir -p "$RUNNER_TEMP/fungame-web-dist"
-          curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
-            -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            BASE_URL="https://github.com/farfarfun-game/fungame-core-releases/releases/download/${GITHUB_REF_NAME}"
+          else
+            BASE_URL="https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download"
+          fi
+          curl -fsSL "${BASE_URL}/fungame-web-dist.tar.gz" -o "$RUNNER_TEMP/fungame-web-dist.tar.gz"
           tar -xzf "$RUNNER_TEMP/fungame-web-dist.tar.gz" -C "$RUNNER_TEMP/fungame-web-dist"
+          test -f "$RUNNER_TEMP/fungame-web-dist/index.html"
       - name: Build bundled Stage package (UI bundled + API cloud)
         run: |
           TAG="${GITHUB_REF_NAME}"
